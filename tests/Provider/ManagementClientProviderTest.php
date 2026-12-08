@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Ray\Auth0Module\Provider;
 
+use Auth0\SDK\API\Management\Exceptions\Auth0ApiException;
 use Auth0\SDK\API\Management\Management;
+use GuzzleHttp\Client;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Client\ClientInterface;
 use Ray\Auth0Module\Cache\ArrayCachePool;
 use Ray\Auth0Module\Exception\InvalidConfiguration;
 use stdClass;
@@ -87,6 +90,10 @@ class ManagementClientProviderTest extends TestCase
             'clientSecret なし' => [['clientSecret' => null] + $base],
             'clientSecret が空文字' => [['clientSecret' => ''] + $base],
             'tokenCache が PSR-6 でない' => [['tokenCache' => new stdClass()] + $base],
+            'maxRetries が負数' => [['maxRetries' => -1] + $base],
+            'maxRetries が整数でない' => [['maxRetries' => '2'] + $base],
+            'timeout が 0' => [['timeout' => 0] + $base],
+            'connectTimeout が数値でない' => [['connectTimeout' => '3'] + $base],
         ];
     }
 
@@ -120,5 +127,50 @@ class ManagementClientProviderTest extends TestCase
         $this->assertCount(1, $requests);
         $this->assertSame('/api/v2/users/auth0%7C1', $requests[0]->getUri()->getPath());
         $this->assertSame('Bearer CACHED_TOKEN', $requests[0]->getHeaderLine('Authorization'));
+    }
+
+    public function testMaxRetriesIsPassedToSdk() : void
+    {
+        $provider = new SpyManagementClientProvider(['maxRetries' => 0] + $this->config);
+        $provider->client->apiStatus = 503;
+
+        try {
+            $provider->get()->users->get('auth0|1');
+            $this->fail('Auth0ApiException が投げられませんでした');
+        } catch (Auth0ApiException $e) {
+            $this->assertSame(503, $e->getCode());
+        }
+
+        // トークン要求 1 件と API 呼び出し 1 件だけで、再試行していない
+        $this->assertCount(2, $provider->client->requests);
+    }
+
+    public function testHttpClientIsNullWithoutTimeout() : void
+    {
+        $this->assertNull(self::exposeHttpClient($this->config));
+    }
+
+    public function testTimeoutCreatesHttpClientWithTimeout() : void
+    {
+        $client = self::exposeHttpClient(['timeout' => 10, 'connectTimeout' => 3] + $this->config);
+
+        $this->assertInstanceOf(Client::class, $client);
+        $this->assertSame(10.0, $client->getConfig('timeout'));
+        $this->assertSame(3.0, $client->getConfig('connect_timeout'));
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    private static function exposeHttpClient(array $config) : ?ClientInterface
+    {
+        $provider = new class($config) extends ManagementClientProvider {
+            public function exposedHttpClient() : ?ClientInterface
+            {
+                return $this->httpClient();
+            }
+        };
+
+        return $provider->exposedHttpClient();
     }
 }

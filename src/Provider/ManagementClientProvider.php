@@ -11,6 +11,7 @@ use Psr\Cache\CacheItemPoolInterface;
 use Psr\Http\Client\ClientInterface;
 use Ray\Auth0Module\Annotation\Auth0Config;
 use Ray\Auth0Module\Exception\InvalidConfiguration;
+use Ray\Auth0Module\Http\HttpClientFactory;
 use Ray\Di\ProviderInterface;
 
 /**
@@ -22,6 +23,8 @@ class ManagementClientProvider implements ProviderInterface
     private string $clientId;
     private string $clientSecret;
     private ?CacheItemPoolInterface $tokenCache;
+    private ?int $maxRetries;
+    private ?ClientInterface $configuredHttpClient;
 
     /**
      * @param array<string, mixed> $config
@@ -29,12 +32,14 @@ class ManagementClientProvider implements ProviderInterface
     public function __construct(
         #[Auth0Config('config')] array $config
     ) {
-        // Management API が読むのは domain / clientId / clientSecret / tokenCache のみ。
+        // Management API が読むのは domain / clientId / clientSecret / tokenCache / timeout / connectTimeout / maxRetries のみ。
         // audience と customDomain は渡さず、audience は SDK 既定の https://{domain}/api/v2/ に任せる。
         $this->domain = self::normalizeDomain(self::requireString($config, 'domain'));
         $this->clientId = self::requireString($config, 'clientId');
         $this->clientSecret = self::requireString($config, 'clientSecret');
         $this->tokenCache = self::optionalTokenCache($config);
+        $this->maxRetries = self::optionalMaxRetries($config);
+        $this->configuredHttpClient = HttpClientFactory::fromConfig($config);
     }
 
     public function get() : Management
@@ -44,6 +49,7 @@ class ManagementClientProvider implements ProviderInterface
             clientId: $this->clientId,
             clientSecret: $this->clientSecret,
             httpClient: $this->httpClient(),
+            maxRetries: $this->maxRetries,
             tokenCache: $this->tokenCache,
         ));
 
@@ -53,11 +59,12 @@ class ManagementClientProvider implements ProviderInterface
     /**
      * Management API とトークン取得に使う PSR-18 クライアント
      *
-     * null の場合は SDK が自動検出したクライアントを使う。テストで要求を捕捉するための差し替え口。
+     * config に timeout / connectTimeout があればタイムアウト付きのクライアントを、なければ null を返す。
+     * null の場合は SDK が自動検出したクライアントを使う。テストで要求を捕捉するための差し替え口でもある。
      */
     protected function httpClient() : ?ClientInterface
     {
-        return null;
+        return $this->configuredHttpClient;
     }
 
     /**
@@ -68,6 +75,23 @@ class ManagementClientProvider implements ProviderInterface
         $value = $config[$key] ?? null;
         if (! is_string($value) || $value === '') {
             throw new InvalidConfiguration(sprintf('Auth0 config "%s" must be a non-empty string.', $key));
+        }
+
+        return $value;
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    private static function optionalMaxRetries(array $config) : ?int
+    {
+        $value = $config['maxRetries'] ?? null;
+        if ($value === null) {
+            return null;
+        }
+
+        if (! is_int($value) || $value < 0) {
+            throw new InvalidConfiguration('Auth0 config "maxRetries" must be a non-negative integer.');
         }
 
         return $value;

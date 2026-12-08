@@ -38,6 +38,9 @@ class AppModule extends AbstractModule
 | `audience` | ○ | Auth | `Auth::verifyToken()` で、アクセストークンの `aud` を検証するための値です。**Management では使いません。** |
 | `customDomain` | | Auth / Authentication | カスタムドメインを使う場合に指定します（任意）。`Auth` はトークンの issuer の検証と JWKS の取得に、`Authentication` は要求先 URL に使います。**Management では使いません。** |
 | `tokenCache` | | Management / Auth | `Psr\Cache\CacheItemPoolInterface` の実装です（任意）。 |
+| `timeout` | | Management / Auth / Authentication | 応答を待つ時間の上限（秒）です（任意）。 |
+| `connectTimeout` | | Management / Auth / Authentication | 接続を待つ時間の上限（秒）です（任意）。 |
+| `maxRetries` | | Management | 5xx / 408 / 429 の応答を自動で再試行する回数です（任意、SDK の既定は 2）。 |
 
 ### `audience` について
 
@@ -56,9 +59,25 @@ Management API 用のトークンを取得するときの audience は `https://
 同じプールは `Auth` にも渡り、`Auth::verifyToken()` が取得する JWKS のキャッシュにも使われます。
 キーは別々なので衝突しません。
 
+### `timeout` / `connectTimeout` について
+
+SDK が自動で用意する HTTP クライアントにはタイムアウトがないため、Auth0 が応答しないとワーカーが解放されなくなることがあります。
+`timeout` か `connectTimeout` を指定すると、本モジュールがタイムアウト付きの Guzzle クライアントを作り、次のすべての通信に使います。
+
+- Management API の呼び出しと、そのためのトークンの取得
+- `Authentication` の呼び出し
+- `Auth::verifyToken()` での JWKS の取得
+
+config に `httpClient` を指定した場合は、`Auth` / `Authentication` ではそちらを優先します。
+
+> [!NOTE]
+> auth0-php 9.x の `ManagementClientOptions` にも `timeout` がありますが、Wrapper が HTTP クライアントを独自の実装で包むため効きません（警告が出て無視されます）。
+> また、トークンの取得にも適用されません。
+> そのため本モジュールでは、タイムアウトを HTTP クライアント自体に設定しています。
+
 ### 例外
 
-`domain` / `clientId` / `clientSecret` が欠けている、空文字である、文字列でない場合や、`tokenCache` が PSR-6 の実装でない場合は、`Management` の生成時に `Ray\Auth0Module\Exception\InvalidConfiguration`（`InvalidArgumentException` の派生）が投げられます。
+`domain` / `clientId` / `clientSecret` が欠けている、空文字である、文字列でない場合や、`tokenCache` が PSR-6 の実装でない場合、`timeout` / `connectTimeout` が正の数でない場合、`maxRetries` が 0 以上の整数でない場合は、`Management` の生成時に `Ray\Auth0Module\Exception\InvalidConfiguration`（`InvalidArgumentException` の派生）が投げられます。
 
 ## Usage
 
@@ -125,47 +144,27 @@ See more at https://github.com/auth0/Auth0-PHP
 +    }
 ```
 
-### 2. （任意）HTTP クライアントにタイムアウトを設定します
+### 2. （任意）HTTP クライアントのタイムアウトを config で設定します
 
-Management が使う HTTP クライアントを差し替えるには、`ManagementClientProvider` を継承して `httpClient()` を上書きします。
-SDK が自動で用意するクライアントにはタイムアウトがないため、応答しない場合にワーカーが解放されなくなることがあります。
+3.x で、タイムアウト付きの HTTP クライアントを渡すために `Management` / `Authentication` の束縛を独自 Provider で上書きしていた場合は、その Provider を削除し、config に `timeout` / `connectTimeout` を指定してください。
 
-```php
-use GuzzleHttp\Client;
-use Psr\Http\Client\ClientInterface;
-use Ray\Auth0Module\Annotation\Auth0Config;
-use Ray\Auth0Module\Provider\ManagementClientProvider;
-use Ray\Di\Di\Named;
-
-final class TimeoutManagementClientProvider extends ManagementClientProvider
-{
-    /**
-     * @param array<string, mixed> $config
-     * @param array<string, mixed> $httpClientOptions
-     */
-    public function __construct(
-        #[Auth0Config('config')] array $config,
-        #[Named('http_client_options')] private readonly array $httpClientOptions,
-    ) {
-        parent::__construct($config);
-    }
-
-    protected function httpClient() : ClientInterface
-    {
-        return new Client($this->httpClientOptions);
-    }
-}
+```diff
+ $config = [
+     'domain' => getenv('AUTH0_DOMAIN'),
+     // ...
++    'timeout' => 10,
++    'connectTimeout' => 3,
+ ];
 ```
 
-`Auth0Module` を install した**あと**で、束縛を上書きします。
-
-```php
-$this->install(new Auth0Module($config));
-$this->bind(Management::class)->toProvider(TimeoutManagementClientProvider::class)->in(Scope::SINGLETON);
+```diff
+ $this->install(new Auth0Module($config));
+-$this->bind(Management::class)->toProvider(Auth0ManagementProvider::class);
+-$this->bind(Authentication::class)->toProvider(Auth0AuthenticationProvider::class);
 ```
 
-3.x で `new Management(new SdkConfiguration([... 'httpClient' => ...]))` を返す独自 Provider を使っていた場合は、この形に置き換えてください。
-auth0-php 9.x の `Management` は `SdkConfiguration` からは作れません。
+auth0-php 9.x の `Management` は `SdkConfiguration` からは作れないため、3.x の形の独自 Provider はそのままでは動きません。
+HTTP クライアントをタイムアウト以外の目的で差し替える場合は、`ManagementClientProvider` を継承して `httpClient()` を上書きしてください。
 
 ## Upgrading from 5.x to 6.0.0
 
