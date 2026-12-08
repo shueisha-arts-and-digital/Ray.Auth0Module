@@ -94,6 +94,79 @@ class User extends ResourceObject
 
 See more at https://github.com/auth0/Auth0-PHP
 
+## Upgrading from 3.x to 6.0.0
+
+3.x から移行する場合は、次の 4.0.0 / 5.0.0 の変更に対応してから、[Upgrading from 5.x to 6.0.0](#upgrading-from-5x-to-600) の手順を進めてください。
+
+| 変更 | 入った版 | 対応 |
+|---|---|---|
+| `ManagementClientInject` / `AuthenticationClientInject` トレイトの削除 | 4.0.0 | コンストラクタ注入に書き換えます（下記 1.）。 |
+| Doctrine アノテーション（`@Auth0Config` など）の廃止 | 4.0.0 | `#[Auth0Config('config')]` などのアトリビュートで書きます。 |
+| PHP 8.2 以上が必須 | 4.0.0 | PHP を 8.2 以上にします。 |
+| `Auth` / `Authentication` が用途別の strategy を使用 | 5.0.0 | `cookieSecret` が不要になりました。config に残っていても無視されます。 |
+
+### 1. `ManagementClientInject` をコンストラクタ注入に書き換えます
+
+トレイトは削除されました。
+`Management` はコンストラクタで受け取ってください。
+型は 6.0.0 の `Auth0\SDK\API\Management\Management` です。
+
+```diff
+-use Auth0\SDK\API\Management;
+-use Ray\Auth0Module\Provider\ManagementClientInject;
++use Auth0\SDK\API\Management\Management;
+
+ final class UserManager
+ {
+-    use ManagementClientInject;
++    public function __construct(
++        private readonly Management $managementClient,
++    ) {
++    }
+```
+
+### 2. （任意）HTTP クライアントにタイムアウトを設定します
+
+Management が使う HTTP クライアントを差し替えるには、`ManagementClientProvider` を継承して `httpClient()` を上書きします。
+SDK が自動で用意するクライアントにはタイムアウトがないため、応答しない場合にワーカーが解放されなくなることがあります。
+
+```php
+use GuzzleHttp\Client;
+use Psr\Http\Client\ClientInterface;
+use Ray\Auth0Module\Annotation\Auth0Config;
+use Ray\Auth0Module\Provider\ManagementClientProvider;
+use Ray\Di\Di\Named;
+
+final class TimeoutManagementClientProvider extends ManagementClientProvider
+{
+    /**
+     * @param array<string, mixed> $config
+     * @param array<string, mixed> $httpClientOptions
+     */
+    public function __construct(
+        #[Auth0Config('config')] array $config,
+        #[Named('http_client_options')] private readonly array $httpClientOptions,
+    ) {
+        parent::__construct($config);
+    }
+
+    protected function httpClient() : ClientInterface
+    {
+        return new Client($this->httpClientOptions);
+    }
+}
+```
+
+`Auth0Module` を install した**あと**で、束縛を上書きします。
+
+```php
+$this->install(new Auth0Module($config));
+$this->bind(Management::class)->toProvider(TimeoutManagementClientProvider::class)->in(Scope::SINGLETON);
+```
+
+3.x で `new Management(new SdkConfiguration([... 'httpClient' => ...]))` を返す独自 Provider を使っていた場合は、この形に置き換えてください。
+auth0-php 9.x の `Management` は `SdkConfiguration` からは作れません。
+
 ## Upgrading from 5.x to 6.0.0
 
 6.0.0 は auth0/auth0-php 9.x に対応しました。
