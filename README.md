@@ -197,9 +197,9 @@ Management API のクライアントが SDK 側で作り直されたため、利
 | ページネーション | `page` / `per_page` を指定して手動でループ | `Pager` が自動でページを送ります |
 
 > [!WARNING]
-> `users->list()` などの一覧取得では、`includeTotals` に `true` を指定してください。
-> 指定しないと、Auth0 API はユーザーの配列だけを返します。
-> 一方、SDK は `{"users": [...]}` の形の応答を前提に読み取るため、例外にならずに **0 件** として扱われます（auth0-php 9.6.0 で確認しました）。
+> `users->list()` / `roles->list()` / `users->roles->list()` などの一覧取得では、`includeTotals` に `true` を指定してください。
+> 指定しないと、Auth0 API は要素の配列だけを返します。
+> 一方、SDK は `{"users": [...]}` や `{"roles": [...]}` の形の応答を前提に読み取るため、例外にならずに **0 件** として扱われます（auth0-php 9.6.0 / 9.8.0 で確認しました）。
 >
 > ```php
 > use Auth0\SDK\API\Management\Users\Requests\ListUsersRequestParameters;
@@ -211,6 +211,14 @@ Management API のクライアントが SDK 側で作り直されたため、利
 >     // ...
 > }
 > ```
+
+> [!NOTE]
+> `Pager` をそのまま `foreach` すると、空のページが返るまで次のページを要求し続けます。
+> 絞り込み検索の先頭ページだけが必要な場合は、`getPages()` の最初のページで打ち切ってください。
+
+> [!NOTE]
+> 9.x の Management は、5xx / 408 / 429 の応答を既定で最大 2 回まで自動で再試行します。
+> テストで HTTP 応答をモックする場合は、`new Management($token, $domain, ['client' => $mockClient, 'maxRetries' => 0])` のように再試行を止めないと、積んだ応答の順序がずれます。
 
 ### 3. Management が読まなくなった config キーを確認します
 
