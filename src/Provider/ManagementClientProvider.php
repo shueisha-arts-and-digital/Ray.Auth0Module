@@ -121,7 +121,7 @@ class ManagementClientProvider implements ProviderInterface
         $trimmed = trim($domain);
         $url = preg_match('#^[a-z][a-z0-9+.-]*://#i', $trimmed) === 1 ? $trimmed : 'https://' . $trimmed;
         $host = parse_url($url, PHP_URL_HOST);
-        if (! is_string($host) || $host === '') {
+        if (! is_string($host) || $host === '' || filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) === false) {
             throw new InvalidConfiguration(sprintf('Auth0 config "domain" is not a valid host name: "%s".', $domain));
         }
 

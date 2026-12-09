@@ -56,6 +56,12 @@ Management API 用のトークンを取得するときの audience は `https://
 `Management` は SINGLETON で束縛しているため、1 プロセス（1 リクエスト）の中では 1 回だけ取得します。
 リクエストをまたいで使い回すには、APCu や Redis などの PSR-6 実装を渡してください。
 
+> [!WARNING]
+> auth0-php 9.x（9.6.0 で確認）は、キャッシュから読んだトークンの有効期限を「読んだ時点から 24 時間後」とみなし、それまでキャッシュを見直しません。
+> そのため、1 つの `Management` を 24 時間近く使い続ける常駐プロセスや長時間のバッチでは、失効したトークンを送り続けることがあります。
+> そのような使い方をする場合は、`Management` を定期的に作り直してください。
+> Web のリクエストごとにインスタンスを作り直す通常の使い方では、影響はありません。
+
 同じプールは `Auth` にも渡り、`Auth::verifyToken()` が取得する JWKS のキャッシュにも使われます。
 キーは別々なので衝突しません。
 
@@ -214,6 +220,8 @@ Management API のクライアントが SDK 側で作り直されたため、利
 > [!NOTE]
 > `Pager` をそのまま `foreach` すると、空のページが返るまで次のページを要求し続けます。
 > 絞り込み検索の先頭ページだけが必要な場合は、`getPages()` の最初のページで打ち切ってください。
+> また、Auth0 のユーザー検索（`users->list()`）で取得できるのは、ページを送っても最大 1,000 件までです。
+> それを超える件数を列挙する場合は、Management API の `jobs->usersExports` によるエクスポートを使ってください。
 
 > [!NOTE]
 > 9.x の Management は、5xx / 408 / 429 の応答を既定で最大 2 回まで自動で再試行します。
@@ -221,7 +229,7 @@ Management API のクライアントが SDK 側で作り直されたため、利
 
 ### 3. Management が読まなくなった config キーを確認します
 
-Management が読むのは `domain` / `clientId` / `clientSecret` / `tokenCache` だけになりました。
+Management が読むのは `domain` / `clientId` / `clientSecret` / `tokenCache` / `timeout` / `connectTimeout` / `maxRetries` だけになりました。
 次のキーは Management では無視されます。
 ただし `audience` と `customDomain` は `Auth` / `Authentication` で従来どおり使われるため、**config から削除しないでください。**
 

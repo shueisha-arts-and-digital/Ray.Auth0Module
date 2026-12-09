@@ -9,6 +9,7 @@
     ],
     "require": {
         "php": "^8.2",
+        "ext-curl": "*",
         "auth0/auth0-php": "^9.0",
         "psr/cache": "^3.0",
         "ray/aura-web-module": "^0.1.0",

@@ -85,6 +85,8 @@ class ManagementClientProviderTest extends TestCase
             'domain なし' => [['domain' => null] + $base],
             'domain が空文字' => [['domain' => ''] + $base],
             'domain からホスト名を取り出せない' => [['domain' => 'https://'] + $base],
+            'domain のホスト名に空白を含む' => [['domain' => 'exa mple.auth0.com'] + $base],
+            'domain のホスト名に不正な文字を含む' => [['domain' => 'https://exa_mple!.auth0.com/'] + $base],
             'domain が文字列でない' => [['domain' => 123] + $base],
             'clientId なし' => [['clientId' => null] + $base],
             'clientSecret なし' => [['clientSecret' => null] + $base],
