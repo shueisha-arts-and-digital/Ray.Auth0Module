@@ -12,6 +12,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\ClientInterface;
 use Ray\Auth0Module\Cache\ArrayCachePool;
 use Ray\Auth0Module\Exception\InvalidConfiguration;
+use Ray\Auth0Module\Http\FakeHttpClient;
 use stdClass;
 
 class ManagementClientProviderTest extends TestCase
@@ -88,6 +89,8 @@ class ManagementClientProviderTest extends TestCase
             'domain のホスト名に空白を含む' => [['domain' => 'exa mple.auth0.com'] + $base],
             'domain のホスト名に不正な文字を含む' => [['domain' => 'https://exa_mple!.auth0.com/'] + $base],
             'domain が文字列でない' => [['domain' => 123] + $base],
+            'domain にポートを含む' => [['domain' => 'example.auth0.com:8443'] + $base],
+            'domain のスキーム付きの値にポートを含む' => [['domain' => 'https://example.auth0.com:443/'] + $base],
             'clientId なし' => [['clientId' => null] + $base],
             'clientSecret なし' => [['clientSecret' => null] + $base],
             'clientSecret が空文字' => [['clientSecret' => ''] + $base],
@@ -96,6 +99,7 @@ class ManagementClientProviderTest extends TestCase
             'maxRetries が整数でない' => [['maxRetries' => '2'] + $base],
             'timeout が 0' => [['timeout' => 0] + $base],
             'connectTimeout が数値でない' => [['connectTimeout' => '3'] + $base],
+            'httpClient が PSR-18 でない' => [['httpClient' => new stdClass()] + $base],
         ];
     }
 
@@ -159,6 +163,24 @@ class ManagementClientProviderTest extends TestCase
         $this->assertInstanceOf(Client::class, $client);
         $this->assertSame(10.0, $client->getConfig('timeout'));
         $this->assertSame(3.0, $client->getConfig('connect_timeout'));
+    }
+
+    public function testConfiguredHttpClientTakesPrecedenceOverTimeout() : void
+    {
+        $httpClient = new FakeHttpClient();
+
+        $this->assertSame($httpClient, self::exposeHttpClient(['httpClient' => $httpClient, 'timeout' => 10] + $this->config));
+    }
+
+    public function testConfiguredHttpClientIsUsedForTokenAndApiRequests() : void
+    {
+        $httpClient = new FakeHttpClient();
+        (new ManagementClientProvider(['httpClient' => $httpClient] + $this->config))->get()->users->get('auth0|1');
+
+        $this->assertSame(['/oauth/token', '/api/v2/users/auth0%7C1'], array_map(
+            static fn ($request) : string => $request->getUri()->getPath(),
+            $httpClient->requests,
+        ));
     }
 
     /**

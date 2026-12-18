@@ -32,12 +32,13 @@ class AppModule extends AbstractModule
 
 | キー | 必須 | 使われる箇所 | 説明 |
 |---|---|---|---|
-| `domain` | ○ | Management / Auth / Authentication | Auth0 テナントのドメインです。`example.auth0.com`、`https://example.auth0.com`、`example.auth0.com/` のいずれの書式でも、Management 用にはホスト名へ正規化します。 |
+| `domain` | ○ | Management / Auth / Authentication | Auth0 テナントのドメインです。`example.auth0.com`、`https://example.auth0.com`、`example.auth0.com/` のいずれの書式でも、Management 用にはホスト名へ正規化します。ポートは指定できません（`InvalidConfiguration` になります）。 |
 | `clientId` | ○ | Management / Authentication | Management API を呼び出す M2M アプリケーションの Client ID です。 |
 | `clientSecret` | ○ | Management / Authentication | 同じく Client Secret です。 |
 | `audience` | ○ | Auth | `Auth::verifyToken()` で、アクセストークンの `aud` を検証するための値です。**Management では使いません。** |
 | `customDomain` | | Auth / Authentication | カスタムドメインを使う場合に指定します（任意）。`Auth` はトークンの issuer の検証と JWKS の取得に、`Authentication` は要求先 URL に使います。**Management では使いません。** |
 | `tokenCache` | | Management / Auth | `Psr\Cache\CacheItemPoolInterface` の実装です（任意）。 |
+| `httpClient` | | Management / Auth / Authentication | `Psr\Http\Client\ClientInterface` の実装です（任意）。指定すると `timeout` / `connectTimeout` より優先します。 |
 | `timeout` | | Management / Auth / Authentication | 応答を待つ時間の上限（秒）です（任意）。 |
 | `connectTimeout` | | Management / Auth / Authentication | 接続を待つ時間の上限（秒）です（任意）。 |
 | `maxRetries` | | Management | 5xx / 408 / 429 の応答を自動で再試行する回数です（任意、SDK の既定は 2）。 |
@@ -75,7 +76,7 @@ SDK が自動で用意する HTTP クライアントにはタイムアウトが�
 - `Authentication` の呼び出し
 - `Auth::verifyToken()` での JWKS の取得
 
-config に `httpClient` を指定した場合は、`Auth` / `Authentication` ではそちらを優先します。
+config に `httpClient`（PSR-18 のクライアント）を指定した場合は、`Management` / `Auth` / `Authentication` のいずれもそちらを優先します。
 
 > [!NOTE]
 > auth0-php 9.x の `ManagementClientOptions` にも `timeout` がありますが、Wrapper が HTTP クライアントを独自の実装で包むため効きません（警告が出て無視されます）。
@@ -84,7 +85,7 @@ config に `httpClient` を指定した場合は、`Auth` / `Authentication` で
 
 ### 例外
 
-`domain` / `clientId` / `clientSecret` が欠けている、空文字である、文字列でない場合や、`tokenCache` が PSR-6 の実装でない場合、`timeout` / `connectTimeout` が正の数でない場合、`maxRetries` が 0 以上の整数でない場合は、`Management` の生成時に `Ray\Auth0Module\Exception\InvalidConfiguration`（`InvalidArgumentException` の派生）が投げられます。
+`domain` / `clientId` / `clientSecret` が欠けている、空文字である、文字列でない場合や、`tokenCache` が PSR-6 の実装でない場合、`httpClient` が PSR-18 の実装でない場合、`timeout` / `connectTimeout` が正の数でない場合、`maxRetries` が 0 以上の整数でない場合、`domain` にポートが含まれる場合は、`Management` の生成時に `Ray\Auth0Module\Exception\InvalidConfiguration`（`InvalidArgumentException` の派生）が投げられます。
 
 ## Usage
 
@@ -171,7 +172,7 @@ See more at https://github.com/auth0/Auth0-PHP
 ```
 
 auth0-php 9.x の `Management` は `SdkConfiguration` からは作れないため、3.x の形の独自 Provider はそのままでは動きません。
-HTTP クライアントをタイムアウト以外の目的で差し替える場合は、`ManagementClientProvider` を継承して `httpClient()` を上書きしてください。
+HTTP クライアントをタイムアウト以外の目的で差し替える場合は、config の `httpClient` に PSR-18 のクライアントを指定してください（`Management` / `Auth` / `Authentication` のすべてに使われます）。
 
 ## Upgrading from 5.x to 6.0.0
 
