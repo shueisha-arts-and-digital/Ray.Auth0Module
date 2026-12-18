@@ -7,6 +7,7 @@ namespace Ray\Auth0Module\Provider;
 use Auth0\SDK\API\Authentication;
 use Auth0\SDK\Configuration\SdkConfiguration;
 use Ray\Auth0Module\Annotation\Auth0Config;
+use Ray\Auth0Module\Http\HttpClientFactory;
 use Ray\Di\ProviderInterface;
 
 /**
@@ -28,6 +29,11 @@ class AuthenticationClientProvider implements ProviderInterface
         // STRATEGY_NONE は SdkConfiguration の構築時バリデーションを全てスキップする点に注意。
         // clientId 等は Authentication 側の各メソッド呼び出し時に遅延検証される。
         $config['strategy'] = SdkConfiguration::STRATEGY_NONE;
+        // timeout / connectTimeout の指定があれば、タイムアウト付きの HTTP クライアントを使う（httpClient の明示指定を優先する）
+        $httpClient = HttpClientFactory::fromConfig($config);
+        if ($httpClient !== null && ! isset($config['httpClient'])) {
+            $config['httpClient'] = $httpClient;
+        }
         $this->config = $config;
     }
 
